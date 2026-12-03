@@ -567,7 +567,7 @@ async function pintarComparacion() {
   }
   const s = r.resumen, nivel = (k) => (k ? `<span class="punto" style="--c:var(${NIVEL_INFO[k].color})"></span>${NIVEL_INFO[k].nombre}` : "—");
   const marca = (f) => (f.esperado == null ? '<span class="muted">sin estimación</span>'
-    : f.coincide ? '<span class="estado ok">✓ Coincide</span>' : '<span class="estado mal">✗ No coincide</span>');
+    : f.coincide ? '<span class="resultado ok">✓ Coincide</span>' : '<span class="resultado mal">✗ No coincide</span>');
   const perfilTxt = (f) => (f.perfil_nombre ? `<span class="punto" style="--c:${color(f.perfil)}"></span>${esc(f.perfil_nombre)}` : '<span class="muted">sin perfil</span>');
   const filas = [...r.personas].sort((a, b) => (a.perfil_nombre || "~").localeCompare(b.perfil_nombre || "~") || (a.alias || "").localeCompare(b.alias || ""));
   const tiles = [
