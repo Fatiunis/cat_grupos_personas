@@ -50,7 +50,8 @@ API FastAPI y dashboard web. Recibe los resúmenes diarios de la APK, guarda los
   - **Participantes**: búsqueda, detalle por persona, excluir del análisis, notas, BFI-2 y borrado por retiro.
   - **Perfiles**: tarjetas con nombre editable, mapa PCA, BFI-2 por perfil y tabla de rasgos.
   - **Análisis**: correr el pipeline con k automático o fijo, subir el CSV del BFI-2 y exportar a CSV.
-- Variables de entorno: `DATABASE_URL` (PostgreSQL; vacío = SQLite local), `INGEST_TOKEN`, `ADMIN_USER` y `ADMIN_PASSWORD` (vacío = dashboard sin clave, solo para uso local).
+- Variables de entorno: `DATABASE_URL` (PostgreSQL; vacío = SQLite local), `INGEST_TOKEN`, `ADMIN_USER` y `ADMIN_PASSWORD` (vacío = dashboard sin clave, solo para uso local) y `TALLY_SIGNING_SECRET` (secreto del webhook de Tally; vacío = webhook apagado).
+- Cuestionario BFI-2 automático: en Tally, Integraciones → Webhooks, URL `https://<servidor>/webhooks/tally` con el mismo secreto. Cada respuesta se puntúa (Responsabilidad = ítems 4, 9, 11, 17R, 23R, 25R) y se guarda en el participante al momento.
 
 Prueba local con datos sintéticos:
 

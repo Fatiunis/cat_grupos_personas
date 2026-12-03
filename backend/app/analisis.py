@@ -46,6 +46,17 @@ METRICAS_LEGIBLES = ["pantalla_min", "desbloqueos", "uso_nocturno_min", "hora_pr
 CATEGORIAS = ["social", "mensajeria", "juegos", "video", "productividad", "educacion"]
 
 
+
+def explicar_mapa(pca, columnas, n=4):
+    """Qué mide cada eje del mapa: las variables con más peso en las dos primeras componentes PCA."""
+    ejes = []
+    for i in range(min(2, pca.n_components_)):
+        pesos = pd.Series(pca.components_[i], index=columnas)
+        top = pesos.abs().sort_values(ascending=False).index[:n]
+        ejes.append(dict(varianza=float(pca.explained_variance_ratio_[i]),
+                         principales=[dict(variable=v, peso=round(float(pesos[v]), 2)) for v in top]))
+    return dict(tipo="dispersion_pca", variables=columnas, ejes=ejes)
+
 def cargar_diario(db: Session, incluir_excluidos=False):
     q = select(Dia.participante_id, Dia.fecha, Dia.datos).join(Participante)
     if not incluir_excluidos:
@@ -238,6 +249,7 @@ def calcular(diario, etiquetas=None, k=None, ubicar=None):
 
     resultado = _limpio(dict(metricas=metricas, tabla_k=tabla_k.to_dict(orient="records"), perfiles=por_perfil,
                              cruce_arquetipos=cruce, responsabilidad=etiqueta_por_perfil, niveles=niveles))
+    resultado["mapa"] = explicar_mapa(pca, list(X.columns))
     resultado["extra"] = {pid: d for pid, d in zip(feats.index, detalle(P, Z))}
     if nuevos is not None and len(nuevos):
         Zn = pca.transform(escalador.transform(nuevos[X.columns]))

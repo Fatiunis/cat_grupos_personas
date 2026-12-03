@@ -165,3 +165,35 @@ def test_participantes_tienen_numero_legible_por_orden_de_llegada():
     assert a.startswith("P") and int(b[1:]) == int(a[1:]) + 1  # por llegada, no por orden alfabético
     assert len({p["alias"] for p in ps.values()}) == len(ps)
     assert cliente.get("/api/participantes/zzz-ultimo").json()["alias"] == a
+
+
+def _evento_tally(codigo, respuestas):
+    """Un FORM_RESPONSE como lo manda Tally: matrices con ids de filas y columnas."""
+    textos = ["Muy en desacuerdo", "Algo en desacuerdo", "Neutral, sin opinión", "Algo de acuerdo", "Muy de acuerdo"]
+    columnas = [{"id": f"c{i}", "text": t} for i, t in enumerate(textos, 1)]
+    campos = [{"key": "q0", "type": "INPUT_TEXT", "label": "Tu código de participante", "value": codigo}]
+    for m in range(3):
+        filas = [{"id": f"f{m}_{j}", "text": f"frase {m * 10 + j + 1}"} for j in range(10)]
+        valor = {f["id"]: [f"c{respuestas[m * 10 + j]}"] for j, f in enumerate(filas)}
+        campos.append({"key": f"q{m + 1}", "type": "MATRIX", "value": valor, "rows": filas, "columns": columnas})
+    return {"eventType": "FORM_RESPONSE", "data": {"fields": campos}}
+
+
+def test_webhook_de_tally_calcula_el_bfi2():
+    import base64, hashlib, hmac, json
+    from app import bfi2
+    os.environ["TALLY_SIGNING_SECRET"] = "s3"
+    resp = [3] * 30
+    # Ítems de Responsabilidad: 4=4, 9=3, 11=4, 17R=4, 23R=5, 25R=4 → (4+3+4+2+1+2)/6 = 2.67
+    for i, v in {4: 4, 9: 3, 11: 4, 17: 4, 23: 5, 25: 4}.items():
+        resp[i - 1] = v
+    assert bfi2.puntaje(_evento_tally("x", resp)) == ("x", 2.67)
+    cuerpo = json.dumps(_evento_tally("tally-nuevo", resp)).encode()
+    firma = base64.b64encode(hmac.new(b"s3", cuerpo, hashlib.sha256).digest()).decode()
+    h = {"Content-Type": "application/json"}
+    assert cliente.post("/webhooks/tally", content=cuerpo, headers={**h, "Tally-Signature": "mala"}).status_code == 401
+    r = cliente.post("/webhooks/tally", content=cuerpo, headers={**h, "Tally-Signature": firma})
+    assert r.status_code == 200 and r.json()["bfi2_responsabilidad"] == 2.67
+    assert next(p for p in cliente.get("/api/participantes").json() if p["id"] == "tally-nuevo")["bfi2"] == 2.67
+    del os.environ["TALLY_SIGNING_SECRET"]
+    assert cliente.post("/webhooks/tally", content=cuerpo, headers={**h, "Tally-Signature": firma}).status_code == 503

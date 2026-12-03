@@ -355,7 +355,7 @@ async function cargarCorrida(id) {
   const sel = $("#resaltar");
   sel.innerHTML = `<option value="">Todos los perfiles</option>` + c.perfiles.map((p) => `<option value="${p.perfil}">${esc(p.nombre)}</option>`).join("");
   sel.onchange = pintarMapa;
-  $("#nota-mapa").textContent = `Las dos componentes explican ${pct(m.varianza_mapa)} de la variación; perfiles que se solapan aquí pueden separarse en otras dimensiones.`;
+  $("#nota-mapa").innerHTML = explicacionMapa(c.mapa, m.varianza_mapa);
   pintarMapa();
   pintarBfi();
   pintarTablaZ();
@@ -378,6 +378,51 @@ async function cargarCorrida(id) {
       cr.filas.map((f, i) => `<tr><td>${esc(f)}</td>${cr.valores[i].map((v) => `<td class="num">${v || ""}</td>`).join("")}</tr>`).join("");
   }
   $("#link-perfiles").href = `/api/exportar/perfiles.csv?corrida=${c.id}`;
+}
+
+// Nombres legibles de las variables por persona (mediana, variación entre días o diferencia de fin de semana)
+const VARIABLES = {
+  pantalla_min: "tiempo de pantalla", desbloqueos: "desbloqueos", hora_primer_uso: "hora del primer uso",
+  hora_ultimo_uso: "hora del último uso", hora_inicio_sueno: "hora de dormir", uso_nocturno_min: "uso de madrugada",
+  sesion_media_min: "duración de cada uso", sesiones_cortas: "usos cortos", notificaciones: "notificaciones",
+  apps_instaladas: "apps instaladas", apps_nuevas: "apps nuevas", bateria_min_pct: "batería mínima",
+  veces_bateria_baja: "veces con batería baja", cargas: "veces que carga", carga_nocturna: "carga de noche",
+  wifi_min: "tiempo en wifi", datos_moviles_min: "tiempo con datos móviles", almacenamiento_libre_pct: "almacenamiento libre",
+  entropia_categorias: "variedad de tipos de apps", pasos: "pasos", lugares_distintos: "lugares distintos",
+  dias_validos: "días con datos", q_puntual: "puntualidad", horas_en_casa: "horas en casa",
+  social_min: "minutos en redes", mensajeria_min: "minutos en mensajería", juegos_min: "minutos en juegos",
+  video_min: "minutos en video", productividad_min: "minutos en productividad", educacion_min: "minutos en educación",
+  finanzas_min: "minutos en finanzas", compras_min: "minutos en compras", otros_min: "minutos en otras apps",
+  pct_social: "% en redes", pct_mensajeria: "% en mensajería", pct_juegos: "% en juegos", pct_video: "% en video",
+  pct_productividad: "% en productividad", pct_educacion: "% en educación", pct_finanzas: "% en finanzas",
+  pct_compras: "% en compras", pct_otros: "% en otras apps",
+};
+function nombreVariable(col) {
+  const m = col.match(/^(.*)_(med|sd|dif_finde)$/);
+  const base = m ? m[1] : col, tipo = m ? m[2] : "";
+  const nombre = VARIABLES[base] || base.replaceAll("_", " ");
+  return tipo === "sd" ? `cambio día a día en ${nombre}` : tipo === "dif_finde" ? `${nombre}: fin de semana vs. entre semana` : nombre;
+}
+
+function explicacionMapa(mapa, varianza) {
+  const tipo = `<b>Tipo:</b> gráfico de dispersión. Cada punto es una persona y su color es el grupo (perfil) que le asignó el modelo.`;
+  if (!mapa) {
+    return `${tipo} Los ejes son las 2 primeras componentes PCA, que explican ${pct(varianza)} de la variación. ` +
+      `Corre un análisis nuevo para ver qué variables pesan en cada eje.`;
+  }
+  const eje = (e, cual) => {
+    const sube = e.principales.filter((v) => v.peso > 0).map((v) => nombreVariable(v.variable));
+    const baja = e.principales.filter((v) => v.peso < 0).map((v) => nombreVariable(v.variable));
+    const partes = [sube.length ? `${cual === "horizontal" ? "más a la derecha" : "más arriba"} quien tiene más ${sube.join(", ")}` : "",
+                    baja.length ? `${cual === "horizontal" ? "más a la izquierda" : "más abajo"} quien tiene más ${baja.join(", ")}` : ""].filter(Boolean);
+    return `<li><b>Eje ${cual}</b> (componente ${cual === "horizontal" ? 1 : 2}, ${pct(e.varianza)} de la variación): ${esc(partes.join("; "))}.</li>`;
+  };
+  const [x, y] = mapa.ejes;
+  return `${tipo}<ul class="ejes-mapa">${x ? eje(x, "horizontal") : ""}${y ? eje(y, "vertical") : ""}</ul>` +
+    `Cada eje es una mezcla de las ${mapa.variables.length} variables de uso (PCA, análisis de componentes principales); ` +
+    `arriba solo van las que más pesan. Grupos que se solapan aquí pueden separarse en otras dimensiones. ` +
+    `<details class="vars-mapa"><summary>Ver las ${mapa.variables.length} variables</summary>` +
+    `<p>${mapa.variables.map((v) => esc(nombreVariable(v))).join(" · ")}</p></details>`;
 }
 
 function pintarMapa() {
