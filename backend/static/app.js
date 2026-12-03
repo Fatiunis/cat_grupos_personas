@@ -4,6 +4,8 @@ const css = (v) => getComputedStyle(document.documentElement).getPropertyValue(v
 const color = (perfil) => css(`--s${(perfil % 8) + 1}`);
 const fmt = (x, d = 0) => (x == null || Number.isNaN(x) ? "—" : Number(x).toLocaleString("es", { maximumFractionDigits: d, minimumFractionDigits: d }));
 const pct = (x) => (x == null ? "—" : `${fmt(100 * x)}\u00a0%`);
+// Confianza de un perfil: un modelo nunca está 100 % seguro, así que lo que redondearía a 100 se muestra como 99,99 %
+const conf = (x) => (x != null && x >= 0.995 ? `${fmt(99.99, 2)}\u00a0%` : pct(x));
 // Las horas llegan continuas desde la medianoche del día (25.5 = 01:30); se muestran en reloj de 24 h
 const hora = (h) => (h == null ? "—" : ((h = ((h % 24) + 24) % 24), `${String(Math.floor(h)).padStart(2, "0")}:${String(Math.round((h % 1) * 60) % 60).padStart(2, "0")}`));
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -165,7 +167,7 @@ function pintarParticipantes() {
     });
   $("#tabla-participantes tbody").innerHTML = filas.slice(0, 500).map((p) => `<tr data-id="${esc(p.id)}">
     <td title="Código completo: ${esc(p.id)}">${p.alias ? `<b>${esc(p.alias)}</b> <span class="codigo">${esc(p.id.slice(0, 8))}</span>` : esc(p.id.slice(0, 8))}</td><td>${celdaNivel(p)}</td>
-    <td class="secundario">${p.perfil != null ? celdaPerfil(p.perfil, p.perfil_nombre, p.prob, p.perfil2, p.perfil2_nombre, p.atipico) + ` <span class="fuente">${pct(p.prob)}${p.perfil_fuente === "modelo" ? " · modelo calibrado" : ""}</span>` : `<span class="muted">${p.dias < 14 ? "faltan días" : "sin corrida"}</span>`}</td>
+    <td class="secundario">${p.perfil != null ? celdaPerfil(p.perfil, p.perfil_nombre, p.prob, p.perfil2, p.perfil2_nombre, p.atipico) + ` <span class="fuente">${conf(p.prob)}${p.perfil_fuente === "modelo" ? " · modelo calibrado" : ""}</span>` : `<span class="muted">${p.dias < 14 ? "faltan días" : "sin corrida"}</span>`}</td>
     <td class="num">${p.dias}</td><td class="num">${pct(p.cobertura)}</td>
     <td>${p.ultimo_envio ? new Date(p.ultimo_envio).toLocaleString("es", { dateStyle: "short", timeStyle: "short" }) : "—"}</td>
     <td class="num">${fmt(p.bfi2, 2)}</td>
@@ -182,10 +184,10 @@ async function abrirParticipante(id) {
   $("#detalle-cuerpo").innerHTML = `
     <h2>${esc(p.alias || p.id)}</h2>${p.alias ? `<p class="codigo">Código ${esc(p.id)}</p>` : ""}
     ${actual?.nivel ? `<p class="nivel-detalle">Responsabilidad ${celdaNivel(actual)}</p>` : ""}
-    <p class="muted">${p.dias.length} días · ${actual?.perfil_nombre ? `perfil actual: <span class="punto" style="--c:${color(actual.perfil)}"></span>${esc(actual.perfil_nombre)} (${pct(actual.prob)} de confianza)` : "sin perfil todavía"}</p>
+    <p class="muted">${p.dias.length} días · ${actual?.perfil_nombre ? `perfil actual: <span class="punto" style="--c:${color(actual.perfil)}"></span>${esc(actual.perfil_nombre)} (${conf(actual.prob)} de confianza)` : "sin perfil todavía"}</p>
     <figure class="tarjeta"><figcaption>Horas de pantalla por día</figcaption><div class="lienzo"><canvas id="g-det-pantalla"></canvas></div></figure>
     <figure class="tarjeta"><figcaption>Tiempo por categoría (total del periodo)</figcaption><div class="lienzo"><canvas id="g-det-cat"></canvas></div></figure>
-    ${p.historial.length > 1 ? `<div class="tarjeta"><h3>Perfil en cada corrida</h3><table>${p.historial.map((h) => `<tr><td>Análisis ${h.corrida}</td><td>${esc(h.nombre)}</td><td class="num">${pct(h.prob)}</td></tr>`).join("")}</table></div>` : ""}
+    ${p.historial.length > 1 ? `<div class="tarjeta"><h3>Perfil en cada corrida</h3><table>${p.historial.map((h) => `<tr><td>Análisis ${h.corrida}</td><td>${esc(h.nombre)}</td><td class="num">${conf(h.prob)}</td></tr>`).join("")}</table></div>` : ""}
     <div class="tarjeta">
       <h3>Gestión</h3>
       <div class="fila">
@@ -332,7 +334,7 @@ async function cargarCorrida(id) {
       <p class="definicion">${definicion(p, bfi.get(p.perfil), bfiGeneral)}</p>
       <h4 class="titulo-cifras">Cifras del grupo</h4>
       <dl class="cifras">
-        <dt>Confianza media</dt><dd>${pct(p.prob_media)}</dd>
+        <dt>Confianza media</dt><dd>${conf(p.prob_media)}</dd>
         <dt>Pantalla al día</dt><dd>${fmt((md.pantalla_min ?? 0) / 60, 1)} h</dd>
         <dt>Desbloqueos</dt><dd>${fmt(md.desbloqueos)}</dd>
         <dt>Uso nocturno (0–5 h)</dt><dd>${fmt(md.uso_nocturno_min)} min</dd>
@@ -366,7 +368,7 @@ async function cargarCorrida(id) {
   $("#tabla-ubicados").innerHTML = ub.length
     ? `<tr><th>Participante</th><th class="num">Días</th><th>Perfil más parecido</th><th class="num">Confianza</th></tr>` +
       ub.sort((a, b) => b.dias - a.dias).map((u) => `<tr class="clicable" data-id="${esc(u.id)}"><td>${quien(u.id)}</td><td class="num">${u.dias}</td>` +
-        `<td>${celdaPerfil(u.perfil, nombreP(u.perfil), u.prob, u.perfil2, nombreP(u.perfil2), u.atipico)}</td><td class="num">${pct(u.prob)}</td></tr>`).join("")
+        `<td>${celdaPerfil(u.perfil, nombreP(u.perfil), u.prob, u.perfil2, nombreP(u.perfil2), u.atipico)}</td><td class="num">${conf(u.prob)}</td></tr>`).join("")
     : `<tr><td class="muted">Aún no hay días de participantes reales para ubicar.</td></tr>`;
   document.querySelectorAll("#tabla-ubicados tr[data-id]").forEach((tr) => (tr.onclick = () => abrirParticipante(tr.dataset.id)));
 
@@ -449,8 +451,8 @@ function pintarMapa() {
   op.plugins.legend = { display: true, position: "bottom", labels: { color: css("--tinta-2"), usePointStyle: true, boxWidth: 8 } };
   const nombreP = (k) => c.perfiles.find((p) => p.perfil === k)?.nombre ?? k;
   op.plugins.tooltip.callbacks = { label: (ctx) => ctx.raw.dias != null
-    ? `${aliasTxt(ctx.raw.id)} (real, ${ctx.raw.dias} días) · ${nombreP(ctx.raw.perfil)} (${pct(ctx.raw.prob)})`
-    : `${estado.alias[ctx.raw.id] ? aliasTxt(ctx.raw.id) : ctx.raw.id} · ${ctx.dataset.label} (${pct(ctx.raw.prob)})` };
+    ? `${aliasTxt(ctx.raw.id)} (real, ${ctx.raw.dias} días) · ${nombreP(ctx.raw.perfil)} (${conf(ctx.raw.prob)})`
+    : `${estado.alias[ctx.raw.id] ? aliasTxt(ctx.raw.id) : ctx.raw.id} · ${ctx.dataset.label} (${conf(ctx.raw.prob)})` };
   op.onClick = (_, els) => {
     const x = els.length && datasets[els[0].datasetIndex].data[els[0].index];
     // En una simulación solo los puntos reales tienen ficha
@@ -640,7 +642,7 @@ async function cargarModelo() {
       <div><span class="punto"></span>${esc(p.nombre)} <span class="muted">${pct(p.n / total)}</span></div>
       <div class="barra-mini"><span style="width:${(100 * p.n) / total}%"></span></div></li>`).join("");
     const ub = fin.ubicados.length ? `<table><tr><th>Participante</th><th class="num">Días</th><th>Perfil</th><th class="num">Confianza</th></tr>${fin.ubicados.map((u) => `<tr class="clicable" data-id="${esc(u.id)}"><td>${quien(u.id)}</td><td class="num">${fmt(u.dias)}</td>
-      <td><span class="punto" style="--c:${color(u.perfil)}"></span>${esc(u.nombre)}${u.atipico ? ' <span class="estado atipico">Atípico</span>' : ""}</td><td class="num">${pct(u.prob)}</td></tr>`).join("")}</table>` : `<p class="muted">Aún no hay participantes reales para ubicar.</p>`;
+      <td><span class="punto" style="--c:${color(u.perfil)}"></span>${esc(u.nombre)}${u.atipico ? ' <span class="estado atipico">Atípico</span>' : ""}</td><td class="num">${conf(u.prob)}</td></tr>`).join("")}</table>` : `<p class="muted">Aún no hay participantes reales para ubicar.</p>`;
     final = `<div class="grid2"><div class="tarjeta"><h3>Modelo final: ${fmt(fin.k)} perfiles</h3>
       <p class="muted">Simulación calibrada con estudios (análisis ${fin.id}). Es el modelo que se usa para ubicar a los participantes reales mientras no haya suficientes para formar perfiles propios.</p>
       <ul class="mini-perfiles">${perfiles}</ul></div>
