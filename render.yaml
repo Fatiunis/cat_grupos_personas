@@ -17,3 +17,5 @@ services:
         value: admin
       - key: ADMIN_PASSWORD
         sync: false
+      - key: TALLY_SIGNING_SECRET
+        sync: false

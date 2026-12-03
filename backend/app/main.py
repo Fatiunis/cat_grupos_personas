@@ -4,6 +4,7 @@ Variables de entorno:
     DATABASE_URL    PostgreSQL en producción; vacío = SQLite local (perfiles.db)
     INGEST_TOKEN    token que la APK envía como "Authorization: Bearer ..." (vacío = sin token)
     ADMIN_USER / ADMIN_PASSWORD   acceso al dashboard (vacío = abierto, solo para uso local)
+    TALLY_SIGNING_SECRET          secreto del webhook de Tally (vacío = webhook apagado)
 """
 import csv
 import io
@@ -13,7 +14,7 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
 import pandas as pd
-from fastapi import BackgroundTasks, Depends, FastAPI, File, Header, HTTPException, UploadFile
+from fastapi import BackgroundTasks, Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.security import HTTPBasic, HTTPBasicCredentials
 from fastapi.staticfiles import StaticFiles
@@ -21,6 +22,7 @@ from pydantic import BaseModel
 from sqlalchemy import delete, func, inspect, select, text
 from sqlalchemy.orm import Session
 
+from . import bfi2
 from .analisis import cargar_diario, ejecutar_corrida, nivel_de
 from synthetic import CALIBRACIONES
 from .db import Base, SessionLocal, engine, get_db
@@ -112,6 +114,30 @@ def ingest(cuerpo: dict | list[dict], db: Session = Depends(get_db)):
         db.flush()
     db.commit()
     return {"guardados": len(dias)}
+
+
+@app.post("/webhooks/tally")
+async def webhook_tally(request: Request, tally_signature: str = Header(""), db: Session = Depends(get_db)):
+    """Cada respuesta del cuestionario BFI-2 que llega a Tally se puntúa y se guarda al momento."""
+    secreto = os.environ.get("TALLY_SIGNING_SECRET", "")
+    if not secreto:
+        raise HTTPException(503, "Webhook de Tally sin configurar (falta TALLY_SIGNING_SECRET)")
+    cuerpo = await request.body()
+    if not bfi2.firma_valida(cuerpo, tally_signature, secreto):
+        raise HTTPException(401, "Firma inválida")
+    try:
+        pid, valor = bfi2.puntaje(await request.json())
+    except ValueError as e:
+        raise HTTPException(422, str(e))
+    if len(pid) > 64 or db.get(Retirado, pid):
+        raise HTTPException(422, "Código de participante no válido")
+    # Si la persona llenó el cuestionario antes de su primer envío, queda creada desde ya
+    p = db.get(Participante, pid) or Participante(id=pid, notas="Creado por el cuestionario BFI-2")
+    p.bfi2_responsabilidad = valor
+    _asignar_numero(db, p)
+    db.add(p)
+    db.commit()
+    return {"participante_id": pid, "bfi2_responsabilidad": valor}
 
 
 @app.delete("/participantes/{pid}", status_code=204, dependencies=[Depends(token_apk)])
