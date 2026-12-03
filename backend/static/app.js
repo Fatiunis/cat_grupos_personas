@@ -557,7 +557,36 @@ const NIVEL_INFO = {
 };
 const rangoNivel = (g) => `BFI-2 de ${fmt(g.rango[0], 1)} a ${fmt(g.rango[1], 1)}`;
 
+// Cuestionario frente a lo esperado por el modelo vigente; se pide cada vez, así cambia sola con cada corrida o cuestionario nuevo
+async function pintarComparacion() {
+  const r = await api("/api/responsabilidad/comparacion");
+  const caja = $("#resp-comparacion");
+  if (!r.corrida || !r.personas.length) {
+    caja.innerHTML = "";
+    return;
+  }
+  const s = r.resumen, nivel = (k) => (k ? `<span class="punto" style="--c:var(${NIVEL_INFO[k].color})"></span>${NIVEL_INFO[k].nombre}` : "—");
+  const marca = (f) => (f.esperado == null ? '<span class="muted">sin estimación</span>'
+    : f.coincide ? '<span class="estado ok">✓ Coincide</span>' : '<span class="estado mal">✗ No coincide</span>');
+  const perfilTxt = (f) => (f.perfil_nombre ? `<span class="punto" style="--c:${color(f.perfil)}"></span>${esc(f.perfil_nombre)}` : '<span class="muted">sin perfil</span>');
+  const filas = [...r.personas].sort((a, b) => (a.perfil_nombre || "~").localeCompare(b.perfil_nombre || "~") || (a.alias || "").localeCompare(b.alias || ""));
+  const tiles = [
+    tile(`${s.coinciden} de ${s.comparadas}`, "Niveles que coinciden", "mismo nivel en el cuestionario y en lo esperado"),
+    tile(s.error_medio != null ? `±${fmt(s.error_medio, 2)}` : "—", "Diferencia media", s.sesgo != null ? (s.sesgo < 0 ? `el modelo espera ${fmt(-s.sesgo, 2)} puntos de más` : `el modelo espera ${fmt(s.sesgo, 2)} puntos de menos`) : ""),
+    tile(s.correlacion != null ? fmt(s.correlacion, 2) : "—", "Correlación con personas reales", r.r_modelo != null ? `en el modelo: ${fmt(r.r_modelo, 2)}` : ""),
+  ].join("");
+  const porPerfil = r.por_perfil.map((g) => `<li><span class="punto" style="--c:${g.perfil != null ? color(g.perfil) : "var(--muted)"}"></span>${esc(g.nombre || "Sin perfil")}: <b>${g.coinciden} de ${g.personas}</b> coinciden</li>`).join("");
+  caja.innerHTML = `<div class="tarjeta"><h3>Cuestionario frente a lo esperado</h3>
+    <p class="muted">Compara el BFI-2 de cada persona con el puntaje que el modelo vigente (análisis ${r.corrida.id}${r.corrida.simulacion ? ", calibrado con estudios" : ""}, ${new Date(r.corrida.creada).toLocaleDateString("es")}) espera por su uso del teléfono. Se actualiza sola cuando hay un análisis nuevo o llega un cuestionario.</p>
+    <div class="tiles">${tiles}</div>
+    <h4>Por perfil de uso</h4><ul class="lista-simple">${porPerfil || '<li class="muted">Aún no hay personas comparadas.</li>'}</ul>
+    <div class="tabla-envoltorio"><table><tr><th>Participante</th><th>Perfil de uso</th><th class="num">Cuestionario</th><th>Nivel</th><th class="num">Esperado</th><th>Nivel esperado</th><th>Resultado</th></tr>
+    ${filas.map((f) => `<tr class="clicable" data-id="${esc(f.id)}"><td>${quien(f.id)}</td><td>${perfilTxt(f)}</td><td class="num">${fmt(f.cuestionario, 2)}</td><td>${nivel(f.nivel_cuestionario)}</td><td class="num">${fmt(f.esperado, 2)}</td><td>${nivel(f.nivel_esperado)}</td><td>${marca(f)}</td></tr>`).join("")}</table></div></div>`;
+  caja.querySelectorAll("tr[data-id]").forEach((tr) => (tr.onclick = () => abrirParticipante(tr.dataset.id).catch(() => {})));
+}
+
 async function cargarResponsabilidad() {
+  pintarComparacion().catch(() => {});
   const lista = (await api("/api/corridas")).filter((c) => c.estado === "lista");
   const sel = $("#sel-corrida-r");
   const actual = Number(sel.value) || (lista.find((c) => !c.simulacion) || lista[0])?.id;
