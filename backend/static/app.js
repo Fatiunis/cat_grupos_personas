@@ -567,21 +567,19 @@ async function pintarComparacion() {
   }
   const s = r.resumen, nivel = (k) => (k ? `<span class="punto" style="--c:var(${NIVEL_INFO[k].color})"></span>${NIVEL_INFO[k].nombre}` : "—");
   const marca = (f) => (f.esperado == null ? '<span class="muted">sin estimación</span>'
-    : f.coincide ? '<span class="resultado ok">✓ Coincide</span>' : '<span class="resultado mal">✗ No coincide</span>');
+    : f.coincide ? '<span class="resultado ok">✓ Coincide</span>' : '<span class="resultado mal">✗ No</span>');
   const perfilTxt = (f) => (f.perfil_nombre ? `<span class="punto" style="--c:${color(f.perfil)}"></span>${esc(f.perfil_nombre)}` : '<span class="muted">sin perfil</span>');
   const filas = [...r.personas].sort((a, b) => (a.perfil_nombre || "~").localeCompare(b.perfil_nombre || "~") || (a.alias || "").localeCompare(b.alias || ""));
-  const tiles = [
-    tile(`${s.coinciden} de ${s.comparadas}`, "Niveles que coinciden", "mismo nivel en el cuestionario y en lo esperado"),
-    tile(s.error_medio != null ? `±${fmt(s.error_medio, 2)}` : "—", "Diferencia media", s.sesgo != null ? (s.sesgo < 0 ? `el modelo espera ${fmt(-s.sesgo, 2)} puntos de más` : `el modelo espera ${fmt(s.sesgo, 2)} puntos de menos`) : ""),
-    tile(s.correlacion != null ? fmt(s.correlacion, 2) : "—", "Correlación con personas reales", r.r_modelo != null ? `en el modelo: ${fmt(r.r_modelo, 2)}` : ""),
-  ].join("");
-  const porPerfil = r.por_perfil.map((g) => `<li><span class="punto" style="--c:${g.perfil != null ? color(g.perfil) : "var(--muted)"}"></span>${esc(g.nombre || "Sin perfil")}: <b>${g.coinciden} de ${g.personas}</b> coinciden</li>`).join("");
-  caja.innerHTML = `<div class="tarjeta"><h3>Cuestionario frente a lo esperado</h3>
-    <p class="muted">Compara el BFI-2 de cada persona con el puntaje que el modelo vigente (análisis ${r.corrida.id}${r.corrida.simulacion ? ", calibrado con estudios" : ""}, ${new Date(r.corrida.creada).toLocaleDateString("es")}) espera por su uso del teléfono. Se actualiza sola cuando hay un análisis nuevo o llega un cuestionario.</p>
-    <div class="tiles">${tiles}</div>
-    <h4>Por perfil de uso</h4><ul class="lista-simple">${porPerfil || '<li class="muted">Aún no hay personas comparadas.</li>'}</ul>
-    <div class="tabla-envoltorio"><table><tr><th>Participante</th><th>Perfil de uso</th><th class="num">Cuestionario</th><th>Nivel</th><th class="num">Esperado</th><th>Nivel esperado</th><th>Resultado</th></tr>
-    ${filas.map((f) => `<tr class="clicable" data-id="${esc(f.id)}"><td>${quien(f.id)}</td><td>${perfilTxt(f)}</td><td class="num">${fmt(f.cuestionario, 2)}</td><td>${nivel(f.nivel_cuestionario)}</td><td class="num">${fmt(f.esperado, 2)}</td><td>${nivel(f.nivel_esperado)}</td><td>${marca(f)}</td></tr>`).join("")}</table></div></div>`;
+  const sesgo = s.sesgo == null ? "" : s.sesgo < 0 ? ` · el modelo espera ${fmt(-s.sesgo, 1)} puntos de más` : ` · el modelo espera ${fmt(s.sesgo, 1)} puntos de menos`;
+  const porPerfil = r.por_perfil.map((g) => `${esc((g.nombre || "Sin perfil").split(",")[0])} ${g.coinciden}/${g.personas}`).join(" · ");
+  const alias = (f) => esc(estado.alias[f.id] || f.id.slice(0, 8));
+  const numeros = (f) => `Cuestionario ${fmt(f.cuestionario, 2)} · esperado ${fmt(f.esperado, 2)}`;
+  caja.innerHTML = `<div class="tarjeta comparacion"><h3>Cuestionario frente a lo esperado</h3>
+    <p class="cifra-linea"><b>${s.coinciden} de ${s.comparadas}</b> coinciden en el nivel${sesgo}</p>
+    <p class="muted">Por perfil: ${porPerfil || "aún no hay personas comparadas"}. Se actualiza sola con cada análisis o cuestionario nuevo.</p>
+    <div class="tabla-envoltorio"><table><tr><th>Participante</th><th>Perfil de uso</th><th>Cuestionario</th><th>Esperado</th><th></th></tr>
+    ${filas.map((f) => `<tr class="clicable" data-id="${esc(f.id)}" title="${numeros(f)}"><td><b>${alias(f)}</b></td><td>${perfilTxt(f)}</td><td>${nivel(f.nivel_cuestionario)}</td><td>${nivel(f.nivel_esperado)}</td><td>${marca(f)}</td></tr>`).join("")}</table></div>
+    <p class="muted">Pasa el cursor sobre una fila para ver los puntajes.</p></div>`;
   caja.querySelectorAll("tr[data-id]").forEach((tr) => (tr.onclick = () => abrirParticipante(tr.dataset.id).catch(() => {})));
 }
 
