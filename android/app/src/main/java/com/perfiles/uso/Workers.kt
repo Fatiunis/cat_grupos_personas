@@ -1,8 +1,10 @@
 package com.perfiles.uso
 
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -18,6 +20,7 @@ import java.net.URL
 import java.time.Duration
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.concurrent.TimeUnit
 
 /** Muestra de batería y tipo de red cada 15 minutos. */
@@ -109,30 +112,84 @@ class DailyWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) 
  * Pide al servidor borrar los datos: DELETE <base>/participantes/<id>, donde <base> es
  * INGEST_URL sin "/ingest". Reintenta hasta que el servidor responda 2xx o 404.
  */
-/** Recordatorio diario a las 21:00 para responder la pregunta del día. */
-class ReminderWorker(ctx: Context, params: WorkerParameters) : Worker(ctx, params) {
-    override fun doWork(): Result {
-        val store = Store(applicationContext)
-        if (!store.consentGiven || store.paused) return Result.success()
-        val nm = applicationContext.getSystemService(NotificationManager::class.java)
+/**
+ * Pregunta diaria: aviso a las 19:00 y recordatorio a las 20:30 solo si aún no respondió.
+ * Se usa AlarmManager con una ventana de 10 minutos (un trabajo periódico de WorkManager se
+ * corría hasta horas). Cada alarma programa la del día siguiente.
+ */
+object DailyAlarms {
+    const val AVISO = "com.perfiles.uso.AVISO_PREGUNTA"
+    const val RECORDATORIO = "com.perfiles.uso.RECORDATORIO_PREGUNTA"
+    private const val VENTANA_MS = 10 * 60 * 1000L
+
+    fun schedule(context: Context) {
+        set(context, AVISO, 19, 0)
+        set(context, RECORDATORIO, 20, 30)
+    }
+
+    fun cancel(context: Context) {
+        val am = context.getSystemService(AlarmManager::class.java)
+        listOf(AVISO, RECORDATORIO).forEach { am.cancel(pending(context, it)) }
+    }
+
+    fun set(context: Context, accion: String, hora: Int, minuto: Int) {
+        val ahora = LocalDateTime.now()
+        var t = ahora.toLocalDate().atTime(hora, minuto)
+        if (!t.isAfter(ahora)) t = t.plusDays(1)
+        val ms = t.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+        context.getSystemService(AlarmManager::class.java)
+            .setWindow(AlarmManager.RTC_WAKEUP, ms, VENTANA_MS, pending(context, accion))
+    }
+
+    private fun pending(context: Context, accion: String) = PendingIntent.getBroadcast(
+        context, accion.hashCode(), Intent(context, DailyQuestionReceiver::class.java).setAction(accion),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+}
+
+/** Reinicio del teléfono o actualización de la app: las alarmas se pierden y se vuelven a poner. */
+class RescheduleReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (intent.action != Intent.ACTION_BOOT_COMPLETED && intent.action != Intent.ACTION_MY_PACKAGE_REPLACED) return
+        val store = Store(context)
+        if (store.consentGiven && !store.left) Scheduler.start(context)
+    }
+}
+
+class DailyQuestionReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        val store = Store(context)
+        val activo = store.consentGiven && !store.left
+        when (intent.action) {
+            DailyAlarms.AVISO -> {
+                if (activo) DailyAlarms.set(context, DailyAlarms.AVISO, 19, 0)
+                if (activo && !store.paused && !respondida(store)) notify(context, "¿Cómo te fue hoy?", "Responde dos preguntas cortas sobre tu día.")
+            }
+            DailyAlarms.RECORDATORIO -> {
+                if (activo) DailyAlarms.set(context, DailyAlarms.RECORDATORIO, 20, 30)
+                if (activo && !store.paused && !respondida(store)) notify(context, "Recordatorio: pregunta de hoy", "Aún no respondes cómo te fue hoy. Son dos preguntas cortas.")
+            }
+        }
+    }
+
+    private fun respondida(store: Store) = store.dailyAnswer(LocalDate.now()).first != null
+
+    private fun notify(context: Context, titulo: String, texto: String) {
+        val nm = context.getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel("diaria", "Pregunta diaria", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(
-            applicationContext, 0, Intent(applicationContext, MainActivity::class.java),
-            PendingIntent.FLAG_IMMUTABLE,
-        )
-        val n = NotificationCompat.Builder(applicationContext, "diaria")
+        val open = PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
+        val n = NotificationCompat.Builder(context, "diaria")
             .setSmallIcon(R.drawable.ic_notificacion)
-            .setContentTitle("¿Cómo te fue hoy?")
-            .setContentText("Responde dos preguntas cortas sobre tu día.")
+            .setContentTitle(titulo)
+            .setContentText(texto)
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
         try {
-            NotificationManagerCompat.from(applicationContext).notify(1, n)
+            NotificationManagerCompat.from(context).notify(1, n) // el recordatorio reemplaza al aviso
         } catch (e: SecurityException) {
             // Sin permiso de notificaciones: la persona puede responder abriendo la app
         }
-        return Result.success()
     }
 }
 
@@ -150,15 +207,15 @@ object Scheduler {
                 .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
                 .build(),
         )
-        wm.enqueueUniquePeriodicWork(
-            "recordatorio", ExistingPeriodicWorkPolicy.KEEP,
-            PeriodicWorkRequestBuilder<ReminderWorker>(1, TimeUnit.DAYS)
-                .setInitialDelay(delayUntil(21), TimeUnit.MINUTES)
-                .build(),
-        )
+        // Versiones anteriores tenían un recordatorio periódico de WorkManager a las 21:00
+        wm.cancelUniqueWork("recordatorio")
+        DailyAlarms.schedule(context)
     }
 
-    fun stop(context: Context) = WorkManager.getInstance(context).cancelAllWork()
+    fun stop(context: Context) {
+        WorkManager.getInstance(context).cancelAllWork()
+        DailyAlarms.cancel(context)
+    }
 
     /**
      * Salir del estudio: deja de registrar y envía los días que ya estaban armados.

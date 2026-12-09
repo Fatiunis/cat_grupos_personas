@@ -128,7 +128,7 @@ class Persona:
         if rng.random() < self.responde:
             c = int(np.clip(round(rng.normal(2.5 + 2 * self.reg, 0.8)), 1, 5))
             punt = str(rng.choice(["si", "no", "na"], p=[0.4 + 0.4 * self.reg, 0.5 - 0.4 * self.reg, 0.1]))
-            respondido = t0 + timedelta(hours=float(rng.uniform(12, 15)))  # tras el recordatorio de las 21:00
+            respondido = dia + timedelta(hours=float(rng.uniform(19, 21)))  # 19:00 a 21:00, tras el aviso de las 19:00 o el recordatorio de las 20:30
             self.tel.respuestas[respondido.date()] = (c, punt)
         self._muestrear_bateria(t0, t1, dia)
         if rng.random() < 0.02:  # instala una app nueva

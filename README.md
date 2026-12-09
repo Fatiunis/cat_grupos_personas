@@ -6,7 +6,7 @@ Trabajo académico: recolectar métricas agregadas de uso del teléfono (con con
 
 Prototipo de la APK en Kotlin (minSdk 28, Jetpack Compose, WorkManager).
 
-- Consentimiento con casilla opcional para contar notificaciones, guía de permisos (acceso a datos de uso, batería, notificaciones), pregunta diaria (cumplimiento del plan 1-5 y puntualidad) con recordatorio a las 21:00, vista de lo que se envía, pausa y salida del estudio.
+- Consentimiento con casilla opcional para contar notificaciones, guía de permisos (acceso a datos de uso, batería, notificaciones), pregunta diaria (cumplimiento del plan 1-5 y puntualidad) con aviso a las 19:00 y recordatorio a las 20:30 solo si no se ha respondido, vista de lo que se envía, pausa y salida del estudio.
 - `DailySummary.kt` resume cada día en el teléfono: pantalla, desbloqueos, sesiones, horarios, uso nocturno, inicio de sueño, minutos por categoría, batería, cargas, red, apps, almacenamiento, bloqueo y parche de seguridad.
 - Un día va de 05:00 a 05:00 y las horas son continuas desde la medianoche (25.5 = 01:30 del día siguiente). El inicio de sueño se busca entre las 18:00 y las 14:00 del día siguiente, por eso cada día se envía después de las 15:00 del día siguiente.
 - Al salir del estudio, la app deja de registrar, envía los días pendientes y borra lo local; los datos del servidor se conservan y se publican en este repositorio tal como están guardados, para que otros puedan recrear el estudio. Después muestra botones para quitar a WhatsApp el permiso de instalar apps, volver a activar Play Protect y desinstalar.
