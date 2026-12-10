@@ -197,3 +197,16 @@ def test_webhook_de_tally_calcula_el_bfi2():
     assert next(p for p in cliente.get("/api/participantes").json() if p["id"] == "tally-nuevo")["bfi2"] == 2.67
     del os.environ["TALLY_SIGNING_SECRET"]
     assert cliente.post("/webhooks/tally", content=cuerpo, headers={**h, "Tally-Signature": firma}).status_code == 503
+
+
+def test_comparacion_cuestionario_frente_a_lo_esperado():
+    r = cliente.get("/api/responsabilidad/comparacion").json()
+    assert r["corrida"] is not None and len(r["cortes"]) == 3
+    s = r["resumen"]
+    con = [f for f in r["personas"] if f["esperado"] is not None]
+    assert s["comparadas"] == len(con) > 0 and 0 <= s["coinciden"] <= s["comparadas"]
+    for f in con:
+        assert f["coincide"] == (f["nivel_esperado"] == f["nivel_cuestionario"])
+        assert abs(f["diferencia"] - (f["cuestionario"] - f["esperado"])) < 0.02
+    assert sum(g["personas"] for g in r["por_perfil"]) == s["comparadas"]
+    assert sum(g["coinciden"] for g in r["por_perfil"]) == s["coinciden"]

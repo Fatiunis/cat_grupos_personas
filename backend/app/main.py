@@ -13,6 +13,7 @@ import secrets
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 from fastapi import BackgroundTasks, Depends, FastAPI, File, Header, HTTPException, Request, UploadFile
 from fastapi.responses import HTMLResponse, StreamingResponse
@@ -249,6 +250,54 @@ def participantes(db: Session = Depends(get_db)):
                         perfil2=u.get("perfil2"), prob2=u.get("prob2"), atipico=u.get("atipico"),
                         perfil2_nombre=nombres_ref.get(u.get("perfil2")))
     return out
+
+
+@app.get("/api/responsabilidad/comparacion", dependencies=[api])
+def comparacion_responsabilidad(db: Session = Depends(get_db)):
+    """Cuestionario BFI-2 frente a lo que el modelo vigente espera por el uso del teléfono.
+    Se calcula al pedirla: cambia sola cuando hay una corrida nueva o llega un cuestionario."""
+    ref = _referencia_niveles(db)
+    if ref is None:
+        return dict(corrida=None, personas=[])
+    niv = (ref.resultado or {}).get("niveles", {})
+    cortes = niv.get("cortes")
+    if not cortes:
+        return dict(corrida=None, personas=[])
+    esperado = {e["id"]: e["valor"] for e in niv.get("estimados", []) + niv.get("validacion", [])}
+    # Perfil de uso de cada persona: el de la corrida real vigente o, si no hay, su ubicación en el modelo de referencia
+    nombres_ref = {q["perfil"]: q["nombre"] for q in (ref.resultado or {}).get("perfiles", [])}
+    perfil = {u["id"]: (u["perfil"], nombres_ref.get(u["perfil"])) for u in (ref.resultado or {}).get("ubicados", [])}
+    c = _corrida_actual(db)
+    if c is not None:
+        nombres = {q["perfil"]: q["nombre"] for q in c.resultado.get("perfiles", [])}
+        perfil.update({a.participante_id: (a.perfil, nombres.get(a.perfil))
+                       for a in db.scalars(select(Asignacion).where(Asignacion.corrida_id == c.id))})
+    personas = []
+    for p in db.scalars(select(Participante).where(Participante.bfi2_responsabilidad.is_not(None),
+                                                  Participante.excluido.is_(False)).order_by(Participante.numero)):
+        e = esperado.get(p.id)
+        fila = dict(id=p.id, alias=p.alias, cuestionario=p.bfi2_responsabilidad,
+                    nivel_cuestionario=nivel_de(p.bfi2_responsabilidad, cortes), esperado=None,
+                    perfil=perfil.get(p.id, (None, None))[0], perfil_nombre=perfil.get(p.id, (None, None))[1])
+        if e is not None:
+            fila.update(esperado=round(e, 2), nivel_esperado=nivel_de(e, cortes), diferencia=round(p.bfi2_responsabilidad - e, 2))
+            fila["coincide"] = fila["nivel_esperado"] == fila["nivel_cuestionario"]
+        personas.append(fila)
+    con = [f for f in personas if f["esperado"] is not None]
+    resumen = dict(comparadas=len(con), coinciden=sum(f["coincide"] for f in con),
+                   error_medio=round(sum(abs(f["diferencia"]) for f in con) / len(con), 2) if con else None,
+                   sesgo=round(sum(f["diferencia"] for f in con) / len(con), 2) if con else None,
+                   correlacion=round(float(np.corrcoef([f["cuestionario"] for f in con], [f["esperado"] for f in con])[0, 1]), 2)
+                   if len(con) >= 3 and len({f["cuestionario"] for f in con}) > 1 and len({f["esperado"] for f in con}) > 1 else None)
+    por_perfil = {}
+    for f in con:
+        g = por_perfil.setdefault(f["perfil"], dict(perfil=f["perfil"], nombre=f["perfil_nombre"], personas=0, coinciden=0))
+        g["personas"] += 1
+        g["coinciden"] += f["coincide"]
+    return dict(corrida=dict(id=ref.id, creada=ref.creada.isoformat(), simulacion=_es_simulacion(ref)),
+                por_perfil=sorted(por_perfil.values(), key=lambda g: -g["personas"]),
+                cortes=cortes, rmse=niv.get("rmse"), r_modelo=(ref.resultado or {}).get("metricas", {}).get("r_responsabilidad"),
+                resumen=resumen, personas=personas)
 
 
 @app.get("/api/participantes/{pid}", dependencies=[api])

@@ -219,7 +219,7 @@ def calcular(diario, etiquetas=None, k=None, ubicar=None):
         cruce = dict(filas=ct.index.tolist(), columnas=[int(c) for c in ct.columns], valores=ct.values.tolist())
 
     etiqueta_por_perfil = None
-    modelo_resp = None
+    modelo_resp, validacion = None, []
     n_etiquetas = 0
     if etiquetas is not None:
         y = etiquetas.reindex(feats.index)
@@ -232,12 +232,16 @@ def calcular(diario, etiquetas=None, k=None, ubicar=None):
             pred = cross_val_predict(regresor(), X[ok], y[ok], cv=5)
             metricas["r_responsabilidad"] = float(np.corrcoef(pred, y[ok])[0, 1])
             modelo_resp = (regresor().fit(X[ok], y[ok]), float(np.sqrt(np.mean((pred - y[ok]) ** 2))), y, ok)
+            # Con datos reales, lo esperado para quien sí tiene cuestionario sale de la validación cruzada
+            # (un modelo que no vio su puntaje); en una simulación esas personas son sintéticas y no se guardan
+            validacion = [] if nuevos is not None else [dict(id=pid, valor=float(v)) for pid, v in zip(X[ok].index, pred)]
 
     niveles = None
     if modelo_resp is not None:
         modelo, rmse, y, ok = modelo_resp
         niveles = niveles_responsabilidad(feats, y[ok], perfiles[ok], legibles)
         niveles["rmse"] = rmse
+        niveles["validacion"] = [dict(e, nivel=nivel_de(e["valor"], niveles["cortes"])) for e in validacion]
         estimar = [(pid, fila) for pid, fila in X[~ok].iterrows()]
         if nuevos is not None and len(nuevos):
             estimar += list(nuevos[X.columns].iterrows())
