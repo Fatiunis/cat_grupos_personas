@@ -45,12 +45,12 @@ object Updater {
 
     /** Devuelve la versión descargada si hay una nueva. Corre en segundo plano, con red. */
     fun check(context: Context): Int? {
-        val remoto = JSONObject(get(URL(BASE + "version.json")).readText()).optInt("versionCode", 0)
+        val remoto = JSONObject(get(URL(BASE + "version.json")).inputStream.bufferedReader().use { it.readText() }).optInt("versionCode", 0)
         if (remoto <= BuildConfig.VERSION_CODE) return null
         val store = Store(context)
         if (store.updateReady == remoto && file(context).length() > 0) return null // ya avisada
         val tmp = File(file(context).parentFile, "descarga.tmp")
-        get(URL(BASE + APK)).inputStream().use { input -> tmp.outputStream().use { input.copyTo(it) } }
+        get(URL(BASE + APK)).inputStream.use { input -> tmp.outputStream().use { input.copyTo(it) } }
         if (tmp.length() < 100_000 || !tmp.renameTo(file(context))) {
             tmp.delete()
             return null
