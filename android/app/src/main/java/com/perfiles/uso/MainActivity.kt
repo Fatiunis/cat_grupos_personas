@@ -105,6 +105,8 @@ class MainActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         resumes++
+        val store = Store(this)
+        if (store.consentGiven && !store.left) Scheduler.checkUpdate(this)
     }
 
     /** La primera vez pide el permiso del sistema; si ya se negó, abre los ajustes de notificaciones de la app. */
@@ -563,9 +565,54 @@ class MainActivity : ComponentActivity() {
         var bfi2Done by remember { mutableStateOf(store.bfi2Done) }
         Page(padding) {
             Greeting(permisos.missing, paused)
+            UpdateCard()
             if (permisos.missing > 0) Setup(store, permisos)
             if (!bfi2Done) Questionnaire(store, onDone = { store.bfi2Done = true; bfi2Done = true })
             DailyQuestion(store)
+        }
+    }
+
+    /** Aviso de versión nueva: la primera vez pide el permiso de instalar actualizaciones. */
+    @Composable
+    private fun UpdateCard() {
+        val ctx = this@MainActivity
+        var later by remember { mutableStateOf(false) }
+        val listo = remember(resumes) { Updater.ready(ctx) }
+        val permitido = remember(resumes) { Updater.canInstall(ctx) }
+        if (listo == null || later) return
+        val colors = MaterialTheme.colorScheme
+        Card(
+            Modifier.fillMaxWidth(),
+            shape = CardShape,
+            colors = CardDefaults.cardColors(containerColor = colors.surface),
+            border = BorderStroke(2.dp, colors.primary),
+            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        ) {
+            Row(Modifier.padding(16.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Box(
+                    Modifier.size(40.dp).background(colors.secondaryContainer, RoundedCornerShape(20.dp)),
+                    contentAlignment = Alignment.Center,
+                ) { Icon(Icons.Default.KeyboardArrowDown, null, tint = colors.primary) }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Hay una versión nueva", style = MaterialTheme.typography.titleMedium)
+                    Muted(
+                        if (permitido) "Ya está descargada. Toca Actualizar y confirma en la ventana de Android."
+                        else "Trae mejoras para el estudio. La primera vez, Android te pedirá permitir que esta app instale sus propias actualizaciones. Solo hay que hacerlo una vez.",
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(onClick = {
+                            if (Updater.canInstall(ctx)) {
+                                try {
+                                    Updater.install(ctx)
+                                } catch (e: Exception) {
+                                    Toast.makeText(ctx, "No se pudo abrir la actualización. Inténtalo de nuevo más tarde.", Toast.LENGTH_LONG).show()
+                                }
+                            } else Updater.openInstallPermission(ctx)
+                        }, shape = Soft) { Text(if (permitido) "Actualizar" else "Permitir y actualizar") }
+                        if (permitido) OutlinedButton(onClick = { later = true }, shape = Soft) { Text("Más tarde") }
+                    }
+                }
+            }
         }
     }
 

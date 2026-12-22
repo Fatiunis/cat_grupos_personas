@@ -210,6 +210,21 @@ object Scheduler {
         // Versiones anteriores tenían un recordatorio periódico de WorkManager a las 21:00
         wm.cancelUniqueWork("recordatorio")
         DailyAlarms.schedule(context)
+        val conRed = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
+        wm.enqueueUniquePeriodicWork(
+            "actualizacion", ExistingPeriodicWorkPolicy.KEEP,
+            PeriodicWorkRequestBuilder<UpdateWorker>(1, TimeUnit.DAYS).setConstraints(conRed).build(),
+        )
+    }
+
+    /** Al abrir la app también se revisa si hay versión nueva. */
+    fun checkUpdate(context: Context) {
+        WorkManager.getInstance(context).enqueueUniqueWork(
+            "actualizacion-ahora", ExistingWorkPolicy.KEEP,
+            OneTimeWorkRequestBuilder<UpdateWorker>()
+                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build())
+                .build(),
+        )
     }
 
     fun stop(context: Context) {

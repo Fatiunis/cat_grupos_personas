@@ -45,9 +45,13 @@ jobs:
         run: |
           cp app/build/outputs/apk/semanal/debug/*.apk perfiles-uso-semanal.apk
           cp app/build/outputs/apk/completa/debug/*.apk perfiles-uso-completa.apk
+          # La app compara este número con el suyo para avisar de una versión nueva
+          echo "{\"versionCode\": $GITHUB_RUN_NUMBER}" > version.json
           gh release view app >/dev/null 2>&1 || gh release create app --title "App para participantes" \
             --notes "Descarga directa de la app. Se actualiza sola con cada cambio en main. perfiles-uso-semanal.apk muestra solo la semana anterior; perfiles-uso-completa.apk muestra ayer y la semana anterior."
+          # version.json va al final: así nunca anuncia una APK que aún no se subió
           gh release upload app perfiles-uso-semanal.apk perfiles-uso-completa.apk --clobber
+          gh release upload app version.json --clobber
       - uses: actions/upload-artifact@v4
         with:
           name: perfiles-uso-semanal-apk

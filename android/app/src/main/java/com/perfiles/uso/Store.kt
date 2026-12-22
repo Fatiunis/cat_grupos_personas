@@ -31,6 +31,11 @@ class Store(private val context: Context) {
         get() = prefs.getBoolean("left", false)
         set(v) = prefs.edit().putBoolean("left", v).apply()
 
+    /** versionCode de una actualización ya descargada (0 = ninguna). */
+    var updateReady: Int
+        get() = prefs.getInt("update_ready", 0)
+        set(v) = prefs.edit().putInt("update_ready", v).apply()
+
     var bfi2Done: Boolean
         get() = prefs.getBoolean("bfi2_done", false)
         set(v) = prefs.edit().putBoolean("bfi2_done", v).apply()
