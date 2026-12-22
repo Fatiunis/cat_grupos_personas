@@ -16,6 +16,8 @@
     <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
     <!-- Volver a poner el aviso de la pregunta diaria tras reiniciar el teléfono -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Instalar sus propias actualizaciones; Android siempre pide confirmar cada una -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:allowBackup="false"
@@ -45,6 +47,10 @@
         <!-- Aviso de la pregunta diaria (19:00) y recordatorio (20:30) -->
         <receiver
             android:name=".DailyQuestionReceiver"
+            android:exported="false" />
+        <!-- Resultado del instalador de actualizaciones -->
+        <receiver
+            android:name=".UpdateResultReceiver"
             android:exported="false" />
         <!-- Reinicio del teléfono o actualización de la app: vuelve a programar los avisos -->
         <receiver
